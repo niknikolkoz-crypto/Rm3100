@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RM3100 3D Chrome BLE Mapper Pro</title>
+  <style>
+    :root {
+      --bg: #090e15;
+      --card: #111924;
+      --card2: #172231;
+      --border: #25364c;
+      --text: #e8eff7;
+      --muted: #8fa3bc;
+      --cyan: #18b7e8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+    .app { max-width: 980px; margin: 0 auto; display: grid; gap: 12px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+    h1 { margin: 0 0 4px; font-size: 1.15rem; }
+    .sub { color: var(--muted); font-size: 0.84rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    button, input {
+      border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--text); padding: 8px 11px; font-size: 0.88rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--cyan); color: #05121a; border: none; }
+    button.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fcd34d; }
+    .pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      background: var(--card2); border: 1px solid var(--border);
+    }
+    .ok { color: var(--green); border-color: rgba(34,197,94,0.35); }
+    .warn { color: var(--amber); border-color: rgba(245,158,11,0.35); }
+    .err { color: var(--red); border-color: rgba(239,68,68,0.35); }
+    .alert {
+      display: none; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.5);
+      color: #fde68a; font-size: 0.86rem; font-weight: 600;
+    }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    @media (max-width: 680px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+    .box { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .box .lbl { font-size: 0.75rem; color: var(--muted); }
+    .box .val { font-size: 1.2rem; font-weight: 700; margin-top: 2px; }
+    canvas#scene3d {
+      width: 100%; height: 350px; display: block; background: #060a10;
+      border: 1px solid var(--border); border-radius: 12px; touch-action: none;
+    }
+    canvas#spark {
+      width: 100%; height: 88px; display: block; background: #060a10;
+      border: 1px solid var(--border); border-radius: 10px; margin-top: 8px;
+    }
+    .log {
+      margin-top: 8px; background: #060a10; border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px; max-height: 125px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.77rem;
+      color: #b8c8dc; white-space: pre-line;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="card">
+    <h1>RM3100 3D Scanner Pro — Chrome Web Bluetooth</h1>
+    <div class="sub">Nordic UART: <code>6E400001-...</code> • Αυτόματη μνήμη χάρτη • Σύρε για περιστροφή 3D</div>
+
+    <div class="row">
+      <button id="btnConnect" class="primary">Σύνδεση ESP32</button>
+      <button id="btnDisconnect">Αποσύνδεση</button>
+      <label class="row" style="margin:0;font-size:0.82rem;color:var(--muted);">
+        <input type="checkbox" id="chkAll" /> Όλες οι συσκευές BLE
+      </label>
+      <span id="bleStatus" class="pill err">Αποσυνδεδεμένο</span>
+      <span id="sigStatus" class="pill ok">Σήμα: OK</span>
+      <span id="cntOk" class="pill ok">OK: 0</span>
+      <span id="cnt512" class="pill warn">512: 0</span>
+      <span id="cntClip" class="pill err">CLIP: 0</span>
+    </div>
+
+    <div id="freezeAlert" class="alert">
+      Συναγερμός RM3100: 10+ συνεχόμενα πακέτα FALLBACK_512. Έλεγξε 3.3V, GND, SDA (D21), SCL (D22) και τις κολλήσεις.
+    </div>
+
+    <div class="row">
+      <button id="btnM">Μέτρηση (M)</button>
+      <button id="btnZ">Μηδενισμός (Z)</button>
+      <button id="btnS">Ροή ON (S)</button>
+      <button id="btnP">Ροή OFF (P)</button>
+      <button id="btnBase">Ορισμός βάσης</button>
+      <button id="btnBase512">Βάση 512</button>
+      <button id="btnCSVAll" class="amber">CSV (Όλα)</button>
+      <button id="btnCSVOk" class="amber">CSV (Μόνο OK)</button>
+      <button id="btnPNG">Λήψη PNG</button>
+      <button id="btnResetMap">Καθαρισμός</button>
+    </div>
+
+    <div class="metrics">
+      <div class="box"><div class="lbl">X (τρέχον)</div><div class="val" id="mX">512</div></div>
+      <div class="box"><div class="lbl">Y (τρέχον)</div><div class="val" id="mY">512</div></div>
+      <div class="box"><div class="lbl">Z (τρέχον)</div><div class="val" id="mZ">512</div></div>
+      <div class="box"><div class="lbl">Ανωμαλία |Mag-Βάση|</div><div class="val" id="mA">0</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-top:0;margin-bottom:8px;">
+      <b>3D Επιφάνεια & Κολόνες Ανωμαλίας</b>
+      <div class="row" style="margin:0;">
+        <label style="font-size:0.8rem;">X: <input id="gx" type="number" value="0" min="0" max="200" style="width:58px;" /></label>
+        <label style="font-size:0.8rem;">Y: <input id="gy" type="number" value="0" min="0" max="200" style="width:58px;" /></label>
+        <button id="btnBack">-1</button>
+        <button id="btnNextRow">Y+1</button>
+        <button id="btnCam">Κέντρο κάμερας</button>
+        <label style="font-size:0.8rem;">Πλάτος: <input id="cols" type="number" value="10" min="4" max="40" style="width:58px;" /></label>
+        <label style="font-size:0.8rem;"><input id="autoAdvance" type="checkbox" checked /> Αυτόματο X/Y</label>
+        <label style="font-size:0.8rem;"><input id="chkFilterSpikes" type="checkbox" checked /> Φίλτρο Spikes</label>
+        <label style="font-size:0.8rem;"><input id="chkClampScale" type="checkbox" checked /> Κλείδωμα κλίμακας</label>
+        <button id="btnToggleLog">Log ON/OFF</button>
+      </div>
+    </div>
+    <canvas id="scene3d" width="920" height="350"></canvas>
+    <canvas id="spark" width="920" height="88"></canvas>
+    <div id="log" class="log">Έτοιμο. Κλείσε το nRF Connect πριν πατήσεις Σύνδεση ESP32.</div>
+  </div>
+</div>
+
+<script>
+const SVC_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX_UUID  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+const TX_UUID  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const STORAGE_KEY = 'rm3100_pro_state_v1';
+
+let bleDevice = null, rxChar = null, txChar = null, rxBuffer = '';
+let samples = [], historyXYZ = [];
+const points = new Map();
+let stuck512Count = 0;
+let stats = { ok: 0, f512: 0, clip: 0 };
+let baseMag = 512, lastXYZ = { x: 512, y: 512, z: 512, mag: 512 };
+let yaw = 0.65, pitch = 0.52, dragging = false, lastX = 0, lastY = 0;
+
+const $ = (id) => document.getElementById(id);
+
+function addLog(msg) {
+  const el = $('log');
+  const t = new Date().toLocaleTimeString('el-GR');
+  el.textContent = `[${t}] ${msg}\n` + el.textContent;
+}
+
+function setBleUi(connected) {
+  const pill = $('bleStatus');
+  pill.textContent = connected ? 'Συνδεδεμένο' : 'Αποσυνδεδεμένο';
+  pill.className = 'pill ' + (connected ? 'ok' : 'err');
+}
+
+function setSignalUi(state, text) {
+  const pill = $('sigStatus');
+  pill.textContent = text;
+  pill.className = 'pill ' + state;
+}
+
+function updateStatsUi() {
+  $('cntOk').textContent = `OK: ${stats.ok}`;
+  $('cnt512').textContent = `512: ${stats.f512}`;
+  $('cntClip').textContent = `CLIP: ${stats.clip}`;
+  $('freezeAlert').style.display = stuck512Count >= 10 ? 'block' : 'none';
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      samples: samples.slice(-1500),
+      points: Array.from(points.entries()),
+      stats, baseMag,
+      gx: Number($('gx').value) || 0,
+      gy: Number($('gy').value) || 0,
+      cols: Number($('cols').value) || 10
+    }));
+  } catch (_) {}
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    samples = Array.isArray(d.samples) ? d.samples : [];
+    points.clear();
+    if (Array.isArray(d.points)) d.points.forEach(([k, v]) => points.set(k, v));
+    if (d.stats) stats = d.stats;
+    if (typeof d.baseMag === 'number') baseMag = d.baseMag;
+    if (typeof d.gx === 'number') $('gx').value = d.gx;
+    if (typeof d.gy === 'number') $('gy').value = d.gy;
+    if (typeof d.cols === 'number') $('cols').value = d.cols;
+    updateStatsUi();
+    addLog(`Φορτώθηκε αποθηκευμένος χάρτης (${samples.length} δείγματα, βάση ${baseMag}).`);
+  } catch (_) {}
+}
+
+$('btnConnect').addEventListener('click', async () => {
+  if (!navigator.bluetooth) {
+    addLog('Σφάλμα: Το Web Bluetooth απαιτεί Chrome σε HTTPS ή localhost.');
+    return;
+  }
+  try {
+    const opts = $('chkAll').checked
+      ? { acceptAllDevices: true, optionalServices: [SVC_UUID] }
+      : { filters: [{ namePrefix: 'ESP32_RM3100' }, { services: [SVC_UUID] }], optionalServices: [SVC_UUID] };
+    bleDevice = await navigator.bluetooth.requestDevice(opts);
+    bleDevice.addEventListener('gattserverdisconnected', () => {
+      setBleUi(false);
+      addLog('Αποσυνδέθηκε το ESP32.');
+    });
+    const server = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(SVC_UUID);
+    rxChar = await service.getCharacteristic(RX_UUID);
+    txChar = await service.getCharacteristic(TX_UUID);
+    await txChar.startNotifications();
+    txChar.addEventListener('characteristicvaluechanged', onBleNotify);
+    setBleUi(true);
+    addLog(`Συνδέθηκε στο ${bleDevice.name || 'ESP32'}.`);
+  } catch (err) {
+    setBleUi(false);
+    addLog(`Σφάλμα σύνδεσης: ${err.message || err}`);
+  }
+});
+
+$('btnDisconnect').addEventListener('click', () => {
+  if (bleDevice?.gatt?.connected) bleDevice.gatt.disconnect();
+  setBleUi(false);
+});
+
+async function sendCommand(cmd) {
+  if (!rxChar || !bleDevice?.gatt?.connected) {
+    addLog('Δεν υπάρχει σύνδεση BLE.');
+    return;
+  }
+  try {
+    await rxChar.writeValue(new TextEncoder().encode(cmd + '\n'));
+    addLog(`Εστάλη: ${cmd}`);
+  } catch (err) {
+    addLog(`Σφάλμα ${cmd}: ${err.message || err}`);
+  }
+}
+
+$('btnM').addEventListener('click', () => sendCommand('M'));
+$('btnZ').addEventListener('click', () => sendCommand('Z'));
+$('btnS').addEventListener('click', () => sendCommand('S'));
+$('btnP').addEventListener('click', () => sendCommand('P'));
+
+$('btnBase').addEventListener('click', () => {
+  baseMag = lastXYZ.mag;
+  addLog(`Νέα τοπική βάση: ${baseMag}`);
+  saveState();
+  render3D();
+});
+
+$('btnBase512').addEventListener('click', () => {
+  baseMag = 512;
+  addLog('Επαναφορά βάσης σε 512.');
+  saveState();
+  render3D();
+});
+
+$('btnBack').addEventListener('click', () => {
+  const maxC = Math.max(4, Number($('cols').value) || 10);
+  let x = Number($('gx').value) || 0, y = Number($('gy').value) || 0;
+  if (x > 0) x--;
+  else if (y > 0) { y--; x = maxC - 1; }
+  $('gx').value = x; $('gy').value = y;
+});
+
+$('btnNextRow').addEventListener('click', () => {
+  $('gx').value = 0;
+  $('gy').value = (Number($('gy').value) || 0) + 1;
+});
+
+$('btnCam').addEventListener('click', () => { yaw = 0.65; pitch = 0.52; render3D(); });
+$('btnToggleLog').addEventListener('click', () => $('log').classList.toggle('hidden'));
+
+function onBleNotify(e) {
+  rxBuffer += new TextDecoder().decode(e.target.value, { stream: true });
+  const lines = rxBuffer.split(/\r?\n/);
+  rxBuffer = lines.pop() || '';
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line) handleLine(line);
+  }
+}
+
+function handleLine(line) {
+  const parts = line.split(',');
+  if (parts[0] !== 'M' || parts.length < 6) {
+    addLog(`Μη έγκυρο πακέτο: ${line}`);
+    setSignalUi('warn', 'Σήμα: ΚΟΜΜΕΝΟ');
+    return;
+  }
+  const nums = [parts[1], parts[2], parts[3], parts[4], parts[5]].map(Number);
+  if (nums.some((n) => !Number.isFinite(n))) {
+    addLog(`Απορρίφθηκε NaN: ${line}`);
+    return;
+  }
+  const cnt = nums[0] || samples.length + 1;
+  const [x, y, z, mag] = [nums[1], nums[2], nums[3], nums[4]];
+  lastXYZ = { x, y, z, mag };
+
+  const isClip = mag >= 1024 || mag <= 0 || x >= 1024 || y >= 1024 || z >= 1024;
+  const all512 = x === 512 && y === 512 && z === 512 && mag === 512;
+  stuck512Count = all512 ? stuck512Count + 1 : 0;
+
+  let flag = 'OK';
+  if (isClip) {
+    flag = 'CLIP_GND'; stats.clip++;
+    setSignalUi('err', 'Σήμα: CLIP / ΕΠΑΦΗ');
+  } else if (stuck512Count >= 5) {
+    flag = 'FALLBACK_512'; stats.f512++;
+    setSignalUi('warn', 'Σήμα: FALLBACK 512');
+  } else {
+    stats.ok++;
+    setSignalUi('ok', 'Σήμα: OK');
+  }
+
+  const anom = Math.abs(mag - baseMag);
+  $('mX').textContent = x; $('mY').textContent = y; $('mZ').textContent = z; $('mA').textContent = anom;
+
+  const px = Number($('gx').value) || 0, py = Number($('gy').value) || 0;
+  let plotAnom = anom;
+  if ($('chkFilterSpikes').checked && isClip) {
+    const prev = points.get(`${px},${py}`);
+    plotAnom = prev ? prev.plotAnom : 0;
+  }
+  points.set(`${px},${py}`, { x: px, y: py, anom, plotAnom, flag, mag });
+  samples.push({ ts: new Date().toISOString(), cnt, px, py, x, y, z, mag, base: baseMag, anom, flag });
+  historyXYZ.push({ x, y, z, flag });
+  if (historyXYZ.length > 140) historyXYZ.shift();
+
+  if (samples.length % 10 === 0) addLog(`[${flag}] ${line}`);
+  if ($('autoAdvance').checked && !isClip) {
+    const maxC = Math.max(4, Number($('cols').value) || 10);
+    let nx = px + 1, ny = py;
+    if (nx >= maxC) { nx = 0; ny = py + 1; }
+    $('gx').value = nx; $('gy').value = ny;
+  }
+  updateStatsUi();
+  saveState();
+  render3D();
+  renderSpark();
+}
+
+function project3D(wx, wy, wz, cx, cy, scale) {
+  const cosY = Math.cos(yaw), sinY = Math.sin(yaw), cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+  const x1 = wx * cosY - wy * sinY, y1 = wx * sinY + wy * cosY;
+  const z2 = y1 * sinP + wz * cosP;
+  return { sx: cx + x1 * scale, sy: cy - z2 * scale };
+}
+
+function heatColor(v, maxV) {
+  const t = Math.max(0, Math.min(1, v / Math.max(15, maxV)));
+  return `hsl(${(1 - t) * 220}, 92%, 54%)`;
+}
+
+function render3D() {
+  const canvas = $('scene3d'), ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const cols = Math.max(4, Number($('cols').value) || 10);
+  let rows = Math.max(6, cols), maxAnom = 40;
+  const clampScale = $('chkClampScale').checked;
+  for (const p of points.values()) {
+    if (p.y + 2 > rows) rows = p.y + 2;
+    const v = clampScale ? Math.min(p.plotAnom, 180) : p.plotAnom;
+    if (v > maxAnom) maxAnom = v;
+  }
+  const cx = canvas.width * 0.5, cy = canvas.height * 0.62;
+  const scale = Math.min(34, (canvas.width * 0.36) / Math.max(cols, rows));
+
+  ctx.strokeStyle = '#1d2d42'; ctx.lineWidth = 1;
+  for (let r = 0; r <= rows; r++) {
+    const a = project3D(-cols / 2, r - rows / 2, 0, cx, cy, scale);
+    const b = project3D(cols / 2, r - rows / 2, 0, cx, cy, scale);
+    ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
+  }
+  for (let c = 0; c <= cols; c++) {
+    const a = project3D(c - cols / 2, -rows / 2, 0, cx, cy, scale);
+    const b = project3D(c - cols / 2, rows / 2, 0, cx, cy, scale);
+    ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
+  }
+  for (const p of points.values()) {
+    const wx = p.x - cols / 2 + 0.5, wy = p.y - rows / 2 + 0.5;
+    const v = clampScale ? Math.min(p.plotAnom, 180) : p.plotAnom;
+    const h = (v / Math.max(15, maxAnom)) * 3.2;
+    const basePt = project3D(wx, wy, 0, cx, cy, scale), topPt = project3D(wx, wy, h, cx, cy, scale);
+    const col = p.flag === 'CLIP_GND' ? '#ef4444' : heatColor(v, maxAnom);
+    ctx.strokeStyle = col; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(basePt.sx, basePt.sy); ctx.lineTo(topPt.sx, topPt.sy); ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(topPt.sx, topPt.sy, 5, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function renderSpark() {
+  const c = $('spark'), ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (historyXYZ.length < 2) return;
+  const drawSeries = (key, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.beginPath();
+    historyXYZ.forEach((pt, i) => {
+      const x = (i / (historyXYZ.length - 1)) * (c.width - 16) + 8;
+      const norm = Math.max(0, Math.min(1, (pt[key] - 400) / 240));
+      const y = c.height - 10 - norm * (c.height - 20);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  };
+  drawSeries('x', '#38bdf8');
+  drawSeries('y', '#22c55e');
+  drawSeries('z', '#f59e0b');
+}
+
+function exportCSV(onlyOk) {
+  const rows = onlyOk ? samples.filter((s) => s.flag === 'OK') : samples;
+  if (!rows.length) { addLog('Δεν υπάρχουν εγγραφές για CSV.'); return; }
+  const csv = 'time,sample,grid_x,grid_y,x,y,z,mag,base,anomaly,flag\n' +
+    rows.map(s => `${s.ts},${s.cnt},${s.px},${s.py},${s.x},${s.y},${s.z},${s.mag},${s.base},${s.anom},${s.flag}`).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `rm3100_${onlyOk ? 'ok_' : ''}${Date.now()}.csv`;
+  a.click(); URL.revokeObjectURL(url);
+}
+
+$('btnCSVAll').addEventListener('click', () => exportCSV(false));
+$('btnCSVOk').addEventListener('click', () => exportCSV(true));
+
+$('btnPNG').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = $('scene3d').toDataURL('image/png');
+  a.download = `rm3100_3d_${Date.now()}.png`;
+  a.click();
+});
+
+$('btnResetMap').addEventListener('click', () => {
+  samples = []; points.clear(); historyXYZ = []; stuck512Count = 0;
+  stats = { ok: 0, f512: 0, clip: 0 };
+  $('gx').value = 0; $('gy').value = 0;
+  localStorage.removeItem(STORAGE_KEY);
+  updateStatsUi(); setSignalUi('ok', 'Σήμα: OK');
+  render3D(); renderSpark();
+});
+
+const sceneEl = $('scene3d');
+sceneEl.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  yaw += (e.clientX - lastX) * 0.01;
+  pitch = Math.max(0.15, Math.min(1.35, pitch + (e.clientY - lastY) * 0.01));
+  lastX = e.clientX; lastY = e.clientY;
+  render3D();
+});
+
+loadState();
+render3D();
+renderSpark();
+</script>
+</body>
+</html>
